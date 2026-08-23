@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real Garment Capture & Virtual Try-On System</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- CSS Styling -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <!-- MediaPipe Pose & SelfieSegmentation Web SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+</head>
+<body>
+    <!-- Top Header -->
+    <header class="app-header">
+        <div class="logo-group">
+            <div class="logo-icon">👗</div>
+            <div class="logo-text">
+                <h1>Real Garment Virtual Try-On System</h1>
+                <p>Live Physical Garment Capture & Customer Pose Fitting</p>
+            </div>
+        </div>
+        <div class="header-status">
+            <div class="status-badge" id="systemStatus">
+                <span class="pulse-dot active"></span>
+                <span id="statusText">System Ready</span>
+            </div>
+            <div class="source-badge" id="sourceBadge">
+                Source: <strong id="sourceNameText">SHOPKEEPER CAPTURE</strong>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Two-Panel Layout -->
+    <main class="dashboard-grid">
+
+        <!-- ================================================== -->
+        <!-- PANEL 1: CUSTOMER CAMERA & REAL-TIME TRY-ON CANVAS  -->
+        <!-- ================================================== -->
+        <section class="panel-card customer-panel">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <span class="badge-icon">👤</span>
+                    <h2>Camera 1 — Customer Body</h2>
+                </div>
+                <div class="camera-select-wrapper">
+                    <label for="customerCamSelect">Source:</label>
+                    <select id="customerCamSelect" class="custom-select">
+                        <option value="">Detecting Cameras...</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Customer Try-On Display Area -->
+            <div class="viewport-container">
+                <!-- Hidden raw video element used for frame feed -->
+                <video id="customerVideo" playsinline style="display: none;"></video>
+                
+                <!-- Main HTML5 Render Canvas -->
+                <canvas id="customerCanvas" width="1280" height="720"></canvas>
+
+                <!-- On-Canvas Telemetry Overlay -->
+                <div class="telemetry-box" id="telemetryBox">
+                    <div class="telemetry-item">Width: <span id="telWidth">0 px</span></div>
+                    <div class="telemetry-item">Torso: <span id="telTorso">0 px</span></div>
+                    <div class="telemetry-item">Tilt: <span id="telTilt">0.0°</span></div>
+                    <div class="telemetry-item">FPS: <span id="telFps">0</span></div>
+                </div>
+
+                <!-- Overlay Placeholder when Camera is OFF -->
+                <div class="camera-placeholder" id="customerPlaceholder">
+                    <div class="placeholder-icon">📹</div>
+                    <h3>Customer Camera Inactive</h3>
+                    <p>Click "Start Customer Camera" to begin body pose tracking</p>
+                </div>
+            </div>
+
+            <!-- Customer Controls Toolbar -->
+            <div class="controls-toolbar">
+                <button id="btnStartCustomer" class="btn btn-primary">
+                    <span class="btn-icon">▶</span> Start Customer Cam
+                </button>
+                <button id="btnStopCustomer" class="btn btn-secondary" disabled>
+                    <span class="btn-icon">⏹</span> Stop Cam
+                </button>
+                <button id="btnCapture" class="btn btn-accent" disabled>
+                    <span class="btn-icon">📸</span> Capture Snapshot
+                </button>
+                <button id="btnToggleDebug" class="btn btn-outline">
+                    <span class="btn-icon">🦴</span> Debug: OFF
+                </button>
+                <button id="btnToggleOcclusion" class="btn btn-outline">
+                    <span class="btn-icon">🛡️</span> Arm Layer: ON
+                </button>
+            </div>
+        </section>
+
+
+        <!-- ================================================== -->
+        <!-- PANEL 2: SHOPKEEPER / MANNEQUIN GARMENT CAPTURE     -->
+        <!-- ================================================== -->
+        <section class="panel-card shopkeeper-panel">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <span class="badge-icon">🛍️</span>
+                    <h2>Camera 2 — Shopkeeper / Mannequin Camera</h2>
+                </div>
+                <div class="camera-select-wrapper">
+                    <label for="shopkeeperCamSelect">Source:</label>
+                    <select id="shopkeeperCamSelect" class="custom-select">
+                        <option value="">Detecting Cameras...</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Shopkeeper Camera Feed & Interactive Selection Overlay Viewport -->
+            <div class="viewport-container shopkeeper-viewport">
+                <video id="shopkeeperVideo" autoplay playsinline></video>
+
+                <!-- Interactive Bounding Box Selection Canvas -->
+                <canvas id="selectionCanvas" width="1280" height="720"></canvas>
+                
+                <!-- Overlay Placeholder when Shopkeeper Camera is OFF -->
+                <div class="camera-placeholder" id="shopkeeperPlaceholder">
+                    <div class="placeholder-icon">🏪</div>
+                    <h3>Shopkeeper Camera Inactive</h3>
+                    <p>Show a physical garment or mannequin to Camera 2</p>
+                </div>
+
+                <!-- Status Overlay Banner -->
+                <div class="shopkeeper-active-banner">
+                    Garment Status: <span id="garmentStatusText" class="status-waiting">WAITING FOR CAPTURE</span>
+                </div>
+            </div>
+
+            <!-- Primary Garment Extraction Toolbar -->
+            <div class="controls-toolbar primary-action-toolbar">
+                <button id="btnStartShopkeeper" class="btn btn-primary btn-sm">
+                    <span class="btn-icon">▶</span> Start Shopkeeper Cam
+                </button>
+                <button id="btnStopShopkeeper" class="btn btn-secondary btn-sm" disabled>
+                    <span class="btn-icon">⏹</span> Stop Cam
+                </button>
+
+                <button id="btnCaptureGarment" class="btn btn-capture-main" disabled>
+                    <span class="btn-icon">✂️</span> CAPTURE GARMENT
+                </button>
+            </div>
+
+            <!-- Extracted Garment Preview Window -->
+            <div class="extracted-preview-card" id="extractedPreviewCard">
+                <div class="preview-header">
+                    <h4>Captured Garment Preview</h4>
+                    <span class="preview-badge" id="previewBadge">Captured from Camera 2</span>
+                </div>
+
+                <div class="preview-body">
+                    <!-- Transparent Checkerboard Preview Image -->
+                    <div class="checkerboard-box">
+                        <img id="extractedGarmentImg" src="" alt="Extracted Garment" style="display: none;">
+                        <div id="noGarmentPlaceholder" class="no-garment-text">
+                            No Garment Captured Yet.<br>Show garment to Camera 2 and click <strong>[CAPTURE GARMENT]</strong>.
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons for Extracted Garment -->
+                    <div class="preview-actions">
+                        <button id="btnApplyGarment" class="btn btn-accent btn-sm" disabled>
+                            <span class="btn-icon">✨</span> APPLY TO CUSTOMER
+                        </button>
+                        <button id="btnAdjustSelection" class="btn btn-outline btn-sm" disabled>
+                            <span class="btn-icon">🎯</span> ADJUST SELECTION
+                        </button>
+                        <button id="btnRetakeGarment" class="btn btn-secondary btn-sm" disabled>
+                            <span class="btn-icon">🔄</span> RETAKE
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Collapsible Fallback Demo Assets Accordion -->
+            <details class="demo-assets-drawer">
+                <summary>
+                    <span class="drawer-icon">📦</span>
+                    <span>Optional Fallback Demo Assets (Generic T-Shirts)</span>
+                </summary>
+                <div class="demo-drawer-content">
+                    <p class="demo-note">Note: Real garment capture via Camera 2 is the primary source. Click below only for offline demo testing.</p>
+                    <div class="garments-grid" id="garmentsGrid">
+                        <!-- Rendered dynamically by JS -->
+                    </div>
+                </div>
+            </details>
+
+        </section>
+
+    </main>
+
+    <!-- Toast Notification Popup -->
+    <div id="toastNotification" class="toast-notification"></div>
+
+    <!-- Application JavaScript logic -->
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
